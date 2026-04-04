@@ -2,8 +2,18 @@ import Product from "../models/product.js"
 
 // Create a product
 export async function createProduct(req,res){
-  try {
+  // Authentication check (whose calling this function)
+  if(!req.user){
+    return res.status(401).json({message : "Unauthorized"});
+  }
 
+  // Authorization check (check if the requester is an admin)
+  if (!req.user.isAdmin) {
+    return res.status(403).json({ message: "Access denied. Only admins can create products" });
+  }
+  
+  try {
+    
     // Check whether a product with the same productId already exists
     const existingProduct = await Product.findOne({productId : req.body.productId});
     if(existingProduct != null){
@@ -31,11 +41,23 @@ export async function createProduct(req,res){
 export async function getAllProducts(req,res){
   try {
 
-    // Fetch all products from the database
-    const products = await Product.find();
+    // Check if user is logged in AND is an admin
+    if (req.user != null && req.user.isAdmin) {
 
-    // Send the products as JSON response
-    return res.json(products);
+      // Admin users can see ALL products (including unavailable ones)
+      const products = await Product.find();
+
+      // Send full product list
+      res.status(200).json(products);
+
+    } else {
+
+      // Normal users (or guests) can only see available products
+      const products = await Product.find({ isAvailable: true });
+
+      // Send filtered product list
+      res.status(200).json(products);
+    }
 
   } catch (error) {
 
@@ -47,28 +69,33 @@ export async function getAllProducts(req,res){
 
 // Delete product by productId (sent as URL parameter)
 export async function deleteProduct(req,res) {
-  try {
+  if(req.user!=null && req.user.isAdmin){
+    try {
 
-    // Find the product
-    const product = await Product.findOne({productId : req.params.productId});
+      // Find the product
+      const product = await Product.findOne({productId : req.params.productId});
 
-    // If not found, send 404
-    if(product == null){
-      return res.status(404).json({message : "Product not found"});
+      // If not found, send 404
+      if(product == null){
+        return res.status(404).json({message : "Product not found"});
+      }
+      
+      // Delete the product
+      await Product.deleteOne({productId : req.params.productId});
+      
+      // Success response
+      return res.status(200).json({message : "Product deleted successfully"});
+
+    } catch (error) {
+      
+      // Handle unexpected errors
+      return res.status(500).json({ message: error.message });
+
     }
-    
-    // Delete the product
-    await Product.deleteOne({productId : req.params.productId});
-    
-    // Success response
-    return res.status(200).json({message : "Product deleted successfully"});
-
-  } catch (error) {
-    
-    // Handle unexpected errors
-    return res.status(500).json({ message: error.message });
-
-  }
+  
+  }else{
+    return res.status(403).json({message : "Only admins can delete products"});
+  }  
 }
 
 // Update product details by productId (sent as URL parameter)
